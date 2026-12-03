@@ -541,6 +541,61 @@
       50% { transform: translateY(-4px) rotate(45deg); opacity: 0.5; }
     }
 
+    .shape-field{ grid-column:1 / -1; }
+    .shape-picker{
+      display:grid;
+      grid-template-columns:repeat(5, 1fr);
+      gap:8px;
+    }
+    .shape-btn{
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      justify-content:center;
+      gap:6px;
+      padding:10px 4px 8px;
+      border:1px solid #d9e5e6;
+      border-radius:var(--radius);
+      background:#fff;
+      color:#4f666a;
+      font-family:'IBM Plex Sans Arabic', sans-serif;
+      font-size:.8rem;
+      font-weight:600;
+      cursor:pointer;
+      transition:all .2s ease;
+    }
+    .shape-btn svg{
+      width:30px;
+      height:30px;
+      fill:none;
+      stroke:currentColor;
+      stroke-width:1.8;
+      stroke-linejoin:round;
+    }
+    .shape-btn:hover{ border-color:var(--primary); }
+    .shape-btn.active{
+      border-color:var(--primary);
+      background:rgba(24,220,216,.10);
+      color:var(--primary-700);
+      box-shadow:0 0 6px rgba(24,220,216,0.35);
+    }
+    .shape-btn.active svg{ fill:rgba(24,220,216,.18); }
+
+    .shape-hint{
+      display:none;
+      align-items:flex-start;
+      gap:8px;
+      padding:10px 12px;
+      border-radius:12px;
+      background:rgba(24,220,216,.07);
+      border:1px solid rgba(24,220,216,.25);
+      font-size:.8rem;
+      line-height:1.7;
+      color:#35575b;
+    }
+    .shape-hint.show{ display:flex; }
+    .shape-hint i{ color:var(--primary-700); margin-top:4px; }
+
     .notes{
       width:100%;
       max-width:480px;
@@ -605,13 +660,37 @@
 
     <form class="content" novalidate>
       <div class="grid">
-        <div class="field">
+        <div class="field shape-field">
           <label>الشكل</label>
-          <div class="select-wrap">
+          <div class="shape-picker" id="shapePicker">
+            <button type="button" class="shape-btn" data-shape="مستطيل">
+              <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="1.5"/></svg>
+              <span>مستطيل</span>
+            </button>
+            <button type="button" class="shape-btn" data-shape="مربع">
+              <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
+              <span>مربع</span>
+            </button>
+            <button type="button" class="shape-btn" data-shape="دائري">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>
+              <span>دائري</span>
+            </button>
+            <button type="button" class="shape-btn" data-shape="كبسولي">
+              <svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/></svg>
+              <span>كبسولي</span>
+            </button>
+            <button type="button" class="shape-btn" data-shape="شكل حر">
+              <svg viewBox="0 0 24 24"><path d="M3.5 9.5C3 6 6 4.5 9 5.5c2 .7 3.5 0 5.5-1.2 2.6-1.5 5.8.2 5.5 3.7-.2 1.8-1.4 2.6-1 4.5.5 2.6-.6 6-4.8 6.5-2.8.3-4-1.3-6.7-1-2.8.3-5-.8-5.4-3.4-.3-2 1.6-2.6.9-5.1z"/></svg>
+              <span>شكل حر</span>
+            </button>
+          </div>
+          <div class="select-wrap" style="display:none;">
             <select id="shape">
               <option value="مستطيل">مستطيل</option>
               <option value="مربع">مربع</option>
               <option value="دائري">دائري</option>
+              <option value="كبسولي">كبسولي</option>
+              <option value="شكل حر">شكل حر</option>
             </select>
             <i class="fa-solid fa-chevron-down select-icon"></i>
           </div>
@@ -623,9 +702,14 @@
         </div>
 
         <div class="field" id="widthGroup">
-          <label>العرض (سم)</label>
+          <label id="labelWidth">العرض (سم)</label>
           <input type="text" inputmode="numeric" class="num-input" id="width" placeholder="ادخل العرض بالسنتيمتر" />
         </div>
+      </div>
+
+      <div class="shape-hint" id="shapeHint">
+        <i class="fa-solid fa-camera"></i>
+        <span id="shapeHintText"></span>
       </div>
 
       <button type="button" id="calcBtn">احسب</button>
@@ -706,6 +790,25 @@ document.addEventListener("DOMContentLoaded", () => {
   // زيادة عرض التسعير للدائري بقطر ≤ 100 سم (قطر 80 ← يُسعّر على 90)
   const CIRCLE_PRICING_WIDTH_BUMP_CM = 10;
 
+  // ===== الأشكال الخاصة (كبسولي + شكل حر) =====
+  // تُسعّر مثل المستطيل على أكبر طول × أكبر عرض، ويُضاف عليها رسم تجهيز قالب ثابت لكل قطعة
+  const SPECIAL_SHAPES = ["كبسولي", "شكل حر"];
+  const SPECIAL_SHAPE_FEE = 1500;  // رسم تجهيز القالب لكل قطعة (د.ع) — غيّره من هنا
+  const SPECIAL_SHAPE_NOTE =
+    "📸 ملاحظة: للأشكال الكبسولية والحرة، سنرسل إليكم تعليمات تصوير الطاولة، لنتمكن من تفصيل الغطاء وفق شكلها بدقة.";
+
+  function isSpecialShape(shape){ return SPECIAL_SHAPES.includes(shape); }
+  function usesWidth(shape){ return shape === "مستطيل" || isSpecialShape(shape); }
+
+  function shapeTitle(shape){
+    if (shape === "مستطيل") return "غطاء مستطيل";
+    if (shape === "مربع") return "غطاء مربع";
+    if (shape === "دائري") return "غطاء دائري";
+    if (shape === "كبسولي") return "غطاء كبسولي";
+    if (shape === "شكل حر") return "غطاء بشكل حر";
+    return "غطاء";
+  }
+
   const MAX_H_CM = 2000;
   const MAX_W_CM = 200;
 
@@ -717,6 +820,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const widthEl  = document.getElementById("width");
   const widthGrp = document.getElementById("widthGroup");
   const labelHeight = document.getElementById("labelHeight");
+  const labelWidth = document.getElementById("labelWidth");
+  const shapeHint = document.getElementById("shapeHint");
+  const shapeHintText = document.getElementById("shapeHintText");
   const resultBox = document.getElementById("result");
   const calcBtn = document.getElementById("calcBtn");
   const addToCartBtn = document.getElementById("addToCartAction"); 
@@ -760,11 +866,28 @@ document.addEventListener("DOMContentLoaded", () => {
     resultBox.dataset.copyText = "";
     tempItem = null;
 
-    if(shape === "مستطيل"){
+    shapeHint.classList.remove("show");
+    shapeHintText.textContent = "";
+
+    if(usesWidth(shape)){
       widthGrp.style.display = "";
-      labelHeight.textContent = "الطول (سم)";
-      heightEl.placeholder = "ادخل الطول بالسنتيمتر";
-      widthEl.placeholder  = "ادخل العرض بالسنتيمتر";
+      if(shape === "شكل حر"){
+        labelHeight.textContent = "أكبر طول (سم)";
+        labelWidth.textContent  = "أكبر عرض (سم)";
+        heightEl.placeholder = "ادخل أكبر طول للطاولة";
+        widthEl.placeholder  = "ادخل أكبر عرض للطاولة";
+      }else{
+        labelHeight.textContent = "الطول (سم)";
+        labelWidth.textContent  = "العرض (سم)";
+        heightEl.placeholder = "ادخل الطول بالسنتيمتر";
+        widthEl.placeholder  = "ادخل العرض بالسنتيمتر";
+      }
+      if(isSpecialShape(shape)){
+        shapeHintText.textContent = (shape === "كبسولي")
+          ? "بعد تأكيد الطلب، سنرسل إليكم تعليمات تصوير الطاولة، لنتمكن من تفصيل الغطاء وفق شكلها بدقة."
+          : "بعد تأكيد الطلب، سنرسل إليكم تعليمات تصوير الطاولة، لنتمكن من تفصيل الغطاء وفق شكلها بدقة.";
+        shapeHint.classList.add("show");
+      }
     }else{
       widthGrp.style.display = "none";
       widthEl.value = "";
@@ -781,11 +904,31 @@ document.addEventListener("DOMContentLoaded", () => {
 
   shapeEl.addEventListener("change", updateFields);
 
+  // أزرار الأشكال (تتحكم بالقائمة المخفية)
+  const shapeBtns = document.querySelectorAll(".shape-btn");
+  function syncShapeButtons(){
+    shapeBtns.forEach(b => b.classList.toggle("active", b.dataset.shape === shapeEl.value));
+  }
+  shapeBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (shapeEl.value === btn.dataset.shape) return;
+      shapeEl.value = btn.dataset.shape;
+      shapeEl.dispatchEvent(new Event("change"));
+    });
+  });
+  shapeEl.addEventListener("change", syncShapeButtons);
+  syncShapeButtons();
+
   function computeArea(shape,h,w){
     const hM = h/100;
     if(shape==="مستطيل") return hM*(w/100);
     if(shape==="مربع") return hM*hM;
     if(shape==="دائري") return Math.PI*(hM/2)**2;
+    if(shape==="كبسولي"){
+      const wM = w/100;
+      return (hM - wM)*wM + Math.PI*(wM/2)**2; // مستطيل + نصفي دائرة
+    }
+    if(shape==="شكل حر") return hM*(w/100); // تقدير على أكبر طول × عرض
     return 0;
   }
 
@@ -836,7 +979,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // المساحة المستهلكة من الرولة (م²) = الطول بالمتر × عرض الرولة الحقيقي بالمتر
     const usedAreaM2 = (effectiveLength / 100) * ROLL_REAL_WIDTH_M[rollWidthCm];
-    const rawPrice = usedAreaM2 * PRICE_PER_SQM + PIECE_FEE;
+    const extraFee = isSpecialShape(shape) ? SPECIAL_SHAPE_FEE : 0;
+    const rawPrice = usedAreaM2 * PRICE_PER_SQM + PIECE_FEE + extraFee;
 
     // التقريب لأقرب 500 ثم تطبيق أقل سعر للقطعة
     return Math.max(MIN_PIECE_PRICE, roundPriceToNearest500(rawPrice));
@@ -935,18 +1079,23 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   calcBtn.addEventListener("click", ()=>{
+    // إخفاء النتيجة السابقة حتى ما تبقى ظاهرة إذا القياس الجديد غلط
+    resultBox.classList.remove("show");
+    addToCartBtn.style.display = "none";
+    tempItem = null;
+
     const shape = shapeEl.value;
     const h = Number(heightEl.value);
     const w = Number(widthEl.value);
 
-    if (shape === "مستطيل" && w > h) {
+    if (usesWidth(shape) && w > h) {
       alert("⚠️ لا يمكن أن يكون العرض أكبر من الطول.");
       widthEl.value = "";
       widthEl.focus();
       return;
     }
 
-    if(!h || h<=0 || (shape==="مستطيل" && (!w || w<=0))){
+    if(!h || h<=0 || (usesWidth(shape) && (!w || w<=0))){
       alert("يرجى إدخال قيم صحيحة.");
       return;
     }
@@ -956,7 +1105,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    if(shape==="مستطيل" && w > MAX_W_CM){
+    if(usesWidth(shape) && w > MAX_W_CM){
       alert("أقصى عرض هو 2 متر (200 سم).");
       return;
     }
@@ -976,7 +1125,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let dimsText;
     let dimsCopyText;
-    if(shape === "مستطيل"){
+    if(usesWidth(shape)){
       dimsText = `${h} × ${w}`;
       dimsCopyText = `${w}*${h}`;
     }else if(shape === "مربع"){
@@ -1050,6 +1199,7 @@ document.addEventListener("DOMContentLoaded", () => {
     resultBox.dataset.copyText =
       `السعر مع التوصيل: ${formatPriceTextForCopy(priceWithDelivery)}\n` +
       `الوزن للقياس ${dimsCopyText} = ${formatWeightTextForCopy(Number(weight))}\n\n` +
+      (isSpecialShape(shape) ? SPECIAL_SHAPE_NOTE + "\n\n" : "") +
       KURDISTAN_DELIVERY_NOTE;
 
     resultBox.classList.add("show");
@@ -1075,10 +1225,7 @@ document.addEventListener("DOMContentLoaded", () => {
     cart.forEach((item, index) => {
       subtotal += (item.price * item.quantity);
 
-      let shapeTitleText = "";
-      if (item.shape === "مستطيل") shapeTitleText = "غطاء مستطيل";
-      else if (item.shape === "مربع") shapeTitleText = "غطاء مربع";
-      else if (item.shape === "دائري") shapeTitleText = "غطاء دائري";
+      const shapeTitleText = shapeTitle(item.shape);
 
       const itemDiv = document.createElement("div");
       itemDiv.className = "cart-item";
@@ -1141,10 +1288,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const copyBlocks = [];
 
     cart.forEach((item, index) => {
-      let shapeTitleText = "";
-      if (item.shape === "مستطيل") shapeTitleText = "غطاء مستطيل";
-      else if (item.shape === "مربع") shapeTitleText = "غطاء مربع";
-      else if (item.shape === "دائري") shapeTitleText = "غطاء دائري";
+      const shapeTitleText = shapeTitle(item.shape);
 
       const dimsClean = item.dimsText.replace(' × ', '*');
 
@@ -1167,6 +1311,11 @@ document.addEventListener("DOMContentLoaded", () => {
            `خدمة التوصيل: ${fmt(DELIVERY_FEE)} د.ع\n` +
            `السعر الكلي: ${fmt(grandTotal)} د.ع`;
 
+    const hasSpecial = cart.some(item => isSpecialShape(item.shape));
+    if (hasSpecial) {
+      msg += `\n\n📸 بانتظار تعليمات تصوير الطاولة.`;
+    }
+
     // ترتيب المجموع والتوصيل والسعر الكلي في نص النسخ
     const totalsCopy =
       `╌╌╌╌╌╌╌╌╌\n` +
@@ -1181,6 +1330,7 @@ document.addEventListener("DOMContentLoaded", () => {
       "\n\n\n" +
       totalsCopy +
       "\n\n" +
+      (hasSpecial ? SPECIAL_SHAPE_NOTE + "\n\n" : "") +
       KURDISTAN_DELIVERY_NOTE;
 
     checkoutBtn.href = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`;
